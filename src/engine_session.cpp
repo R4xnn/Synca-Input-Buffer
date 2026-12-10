@@ -1,17 +1,16 @@
+
 // Synca engine: run check, live path, statistics, profiles, heat map.
 // (split out of main.cpp; shared types and declarations are in engine.hpp)
 #include "engine.hpp"
 
 namespace synca {
 
-
-    std::filesystem::path benchFile() {
+    asp::fs::Path benchFile() {
         return Mod::get()->getSaveDir() / "bench" / (memoryKey + ".txt");
     }
 
-
     size_t benchSavedTicks() {
-        std::ifstream in(benchFile());
+        std::ifstream in(benchFile().string());
         float x, y, dt;
         size_t ticks = 0;
         if (in >> x >> y >> dt >> ticks) {
@@ -20,9 +19,8 @@ namespace synca {
         return 0;
     }
 
-
     bool benchLoad(BenchRun& r) {
-        std::ifstream in(benchFile());
+        std::ifstream in(benchFile().string());
         size_t ticks = 0, inputs = 0;
         if (!(in >> r.startX >> r.startY >> r.dt >> ticks >> inputs)) {
             return false;
@@ -44,24 +42,20 @@ namespace synca {
         return !r.track.empty();
     }
 
-
     void benchStart(PlayLayer* layer, PlayerObject* p1) {
         benchLive = {};
         benchLive.startX = p1->getPosition().x;
         benchLive.startY = p1->getPosition().y;
         benchLive.dt = buf.tickLength;
-        // only runs from the level start (no practice checkpoint)
         bool fromCheckpoint = layer->m_isPracticeMode && layer->m_checkpointArray && layer->m_checkpointArray->count() > 0;
         benchRecording = !memoryKey.empty() && !fromCheckpoint;
     }
-
 
     void benchInput(bool down) {
         if (benchRecording) {
             benchLive.inputs.push_back({ static_cast<int>(benchLive.track.size()), down });
         }
     }
-
 
     void benchStep(PlayerObject* p1) {
         if (benchRecording) {
@@ -71,7 +65,6 @@ namespace synca {
             }
         }
     }
-
 
     void benchFinish() {
         if (!benchRecording) {
@@ -87,15 +80,14 @@ namespace synca {
         benchBestDirty = true;
     }
 
-
     void benchFlush() {
         if (!benchBestDirty || memoryKey.empty()) {
             return;
         }
         benchBestDirty = false;
         std::error_code ec;
-        std::filesystem::create_directories(benchFile().parent_path(), ec);
-        std::ofstream out(benchFile(), std::ios::trunc);
+        asp::fs::create_directories(benchFile().parent_path(), ec);
+        std::ofstream out(benchFile().string(), std::ios::trunc);
         out << benchBest.startX << ' ' << benchBest.startY << ' ' << benchBest.dt << ' ' << benchBest.track.size() << ' '
             << benchBest.inputs.size() << '\n';
         for (auto const& [t, d] : benchBest.inputs) {
@@ -105,7 +97,6 @@ namespace synca {
             out << p.x << ' ' << p.y << '\n';
         }
     }
-
 
     void benchCheck(PlayLayer* layer, PlayerObject* p1) {
         benchFlush();
@@ -125,7 +116,7 @@ namespace synca {
         buf.ghostHitPortal = false;
         buf.haveRealRect = false;
         buf.harmless.clear();
-        buf.orbClick = false;  // orbs only through the recorded inputs
+        buf.orbClick = false;
         buf.retapAt = -1;
         copyState(buf.ghost1, p1);
         buf.held1 = false;
@@ -174,15 +165,12 @@ namespace synca {
         say("run check: {} | max error {:.1f}u{} | {:.0f} ms", lastBench, maxErr,
             std::abs(r.dt - buf.tickLength) > 1e-4f ? " | recorded at another frame rate" : "", ms);
         std::error_code ec;
-        std::filesystem::create_directories(Mod::get()->getSaveDir(), ec);
-        std::ofstream(Mod::get()->getSaveDir() / "run-check-results.txt", std::ios::app)
+        asp::fs::create_directories(Mod::get()->getSaveDir(), ec);
+        std::ofstream((Mod::get()->getSaveDir() / "run-check-results.txt").string(), std::ios::app)
             << Mod::get()->getVersion().toVString() << ' ' << memoryKey << ": " << lastBench << '\n';
     }
 
-
-    // v2.65 live path (F10): between clicks the path keeps updating at a wall-clock interval:
-    // blue = where you go if you do nothing, yellow = where a click right now takes you.
-    // After a click, that click's path (red / green) stays up briefly first.
+    // v2.65 live path (F10)
     void livePath(PlayLayer* layer, PlayerObject* p1) {
         if (!buf.showPath || buf.perfMode || !buf.pathNode || !buf.ghost1 || buf.simulating || p1->m_isDead || layer->m_isPlatformer) {
             return;
@@ -191,9 +179,6 @@ namespace synca {
             return;
         }
         auto now = std::chrono::steady_clock::now();
-        // v1.13: the path view was allowed to spend half of every refresh interval (12 ms of every 24) on simulations; in wave and
-        // ball, where every simulation is expensive, that was the lag. It now backs off to 8x what the last refresh cost (never less
-        // than the setting), and the route search gets a few milliseconds at most.
         static double lastRouteMs = 0.0;
         double wanted = static_cast<double>(studio.pathRefreshMs) / perfGuardScale();
         wanted = std::max(wanted, lastRouteMs * 8.0);
@@ -211,7 +196,6 @@ namespace synca {
         bool predictAlt = wave && studio.pathForecast && studioAltActive(p1, p2) &&
             (buf.altDownSampleCount > 0 || buf.altUpSampleCount > 0);
         int horizon = wave ? fullWaveHorizon(mini, predictAlt) : st(flyer ? 48 : std::clamp(buf.groundHorizon, 48, 240));
-        // v1.15: the path is as long as the delay window needs: a click held for up to 120 ticks, then the whole jump
         int windowTicks = st(combinedTicks(p1, p2));
         if (!wave && !flyer) horizon = std::max(horizon, std::min(st(320), windowTicks + st(110)));
         horizon = std::min(horizon, std::max(st(studio.pathHorizon), std::min(st(320), windowTicks + st(110))));
@@ -228,20 +212,16 @@ namespace synca {
         buf.pathNode->clear();
         drawRealTrail();
         if (studio.pathShowIdle || studio.pathShowClick) {
-            // v5.12: one route, the one the level wants (see chooseRoute), not "idle" and "click" side by side
             int maxDelay = st(combinedTicks(p1, p2));
             auto routeStart = std::chrono::steady_clock::now();
             bool heavy = wave || p1->m_isBall || (p2 && p2->m_isBall);
             auto route = chooseRoute(layer, p1, p2, dual, down, horizon, releaseAfter, maxDelay, heavy ? 2.5 : (maxDelay > st(32) ? 7.0 : 3.5));
             lastRouteMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - routeStart).count();
-            // v1.8: the route is yellow. It was picked by scanning ahead for death objects, so it keeps the most room it
-            // can; the death objects it passes are marked (pale yellow = room, orange = a close shave).
             ccColor4F yellow { 1.f, 0.86f, 0.22f, 0.95f };
             drawPath(route.path, route.idle ? 0 : route.delay, yellow, route.hit);
             if (!route.idle && route.delay == 0 && !route.path.empty()) {
-                neonDisc(buf.pathNode, p1->getPosition(), 3.4f, { 1.f, 1.f, 1.f, 1.f }, 12);   // click right now
+                neonDisc(buf.pathNode, p1->getPosition(), 3.4f, { 1.f, 1.f, 1.f, 1.f }, 12);
             }
-            // v1.13: mode / speed / size portals the route passes (cyan diamonds), so a change of mode ahead is visible on the path
             if (!route.path.empty() && levelScan.done) {
                 float x0 = route.path.front().x;
                 float x1 = route.path.back().x;
@@ -275,15 +255,11 @@ namespace synca {
         buf.lastPathUpdate = std::chrono::steady_clock::now();
     }
 
-
-    // Spam-safe: queued events keep their order and each one gets its own physics step, so a
-    // very short tap (press then release a moment later) is never squashed into one step.
     void queueInput(int ticks, bool down) {
         if (!buf.queue.empty()) {
             ticks = std::max(ticks, buf.queue.back().ticksLeft + 1);
         }
         if (buf.queue.size() >= 24) {
-            // something is badly wrong (a stuck queue): keep the newest events only
             buf.queue.pop_front();
             for (size_t i = 0; i < buf.queue.size(); ++i) {
                 buf.queue[i].ticksLeft = std::min(buf.queue[i].ticksLeft, static_cast<int>(i));
@@ -292,7 +268,6 @@ namespace synca {
         }
         buf.queue.push_back({ ticks, down });
     }
-
 
     void noteAlternateResult(AlternateResult result, int delay) {
         altRecent.push_back({ tickCount, result, delay });
@@ -311,8 +286,6 @@ namespace synca {
         }
     }
 
-    // v1.8: when you die within a second of an alternate-assist decision, write down what the assist did on its last
-    // edges (console + alt-deaths.txt in the save folder), so a spot like Mesmerized can be tuned from facts.
     void altDeathReport(float percent) {
         if (!studio.altOn || altRecent.empty() || tickCount - altRecent.back().tick > st(240)) {
             return;
@@ -327,13 +300,11 @@ namespace synca {
         }
         say("alt assist death at {:.0f}%:{}", percent, text);
         std::error_code ec;
-        std::filesystem::create_directories(Mod::get()->getSaveDir(), ec);
-        std::ofstream(Mod::get()->getSaveDir() / "alt-deaths.txt", std::ios::app)
+        asp::fs::create_directories(Mod::get()->getSaveDir(), ec);
+        std::ofstream((Mod::get()->getSaveDir() / "alt-deaths.txt").string(), std::ios::app)
             << memoryKey << " " << fmt::format("{:.0f}%", percent) << text << '\n';
         altRecent.clear();
     }
-
-
 
     void noteSave(PlayLayer* layer, int ticks) {
         int t = static_cast<int>(std::lround(ticks / stepScale()));
@@ -355,15 +326,11 @@ namespace synca {
                 funFlash(fmt::format("BUFFERED +{}t", t));
             }
         }
-        // v2.56: a ding for every real save (training mode shows its hint instead)
         if (buf.saveDing && !buf.train) {
             FMODAudioEngine::sharedEngine()->playEffect("counter003.ogg");
         }
     }
 
-
-    // v1.12 death snapshot: one line per death in death-log.txt (save folder): where, which mode, what the assist did with the last
-    // click and how good the forecast was. Reproducible facts instead of "it does not work on this level".
     void deathSnapshot(PlayLayer* layer, float percent) {
         auto* p1 = layer ? layer->m_player1 : nullptr;
         if (!p1) {
@@ -376,8 +343,8 @@ namespace synca {
             line += " | " + forecastText();
         }
         std::error_code ec;
-        std::filesystem::create_directories(Mod::get()->getSaveDir(), ec);
-        std::ofstream(Mod::get()->getSaveDir() / "death-log.txt", std::ios::app) << line << "\n";
+        asp::fs::create_directories(Mod::get()->getSaveDir(), ec);
+        std::ofstream((Mod::get()->getSaveDir() / "death-log.txt").string(), std::ios::app) << line << "\n";
     }
 
     std::string attemptSummary() {
@@ -390,9 +357,6 @@ namespace synca {
         return text;
     }
 
-
-    // At the end of an attempt (death, restart or level complete).
-    // v2.52: logged to the console only (no popup after a death)
     void endAttempt() {
         if (attemptStats.saves > 0) {
             ++sessionStats.attempts;
@@ -401,8 +365,6 @@ namespace synca {
         attemptStats = {};
     }
 
-
-    // v2.51 training mode: the input goes through untouched, and you're told how early it was.
     bool trainInstead(PlayLayer* layer, int ticks, bool down, char const* what) {
         if (!buf.train) {
             return false;
@@ -420,11 +382,9 @@ namespace synca {
         return true;
     }
 
-
     std::string profileKey() {
         return memoryKey.empty() ? std::string() : "profile-" + memoryKey;
     }
-
 
     void saveProfile() {
         if (!buf.perLevel || profileKey().empty() || !globals.have) {
@@ -437,7 +397,6 @@ namespace synca {
         v["setup"] = studioPresetSnapshot();
         Mod::get()->setSavedValue(profileKey(), v);
     }
-
 
     void restoreGlobals() {
         if (!globals.have) {
@@ -457,7 +416,6 @@ namespace synca {
         applyStage();
     }
 
-
     void loadProfile() {
         if (!buf.perLevel || profileKey().empty()) {
             return;
@@ -473,7 +431,6 @@ namespace synca {
         }
         globals.setup = studioPresetSnapshot();
         backup["setup"] = globals.setup;
-        // kept until the level is left, so a crash mid-level can't leave level settings behind
         mod->setSavedValue("profile-globals", backup);
         if (!mod->hasSavedValue(profileKey())) {
             return;
@@ -496,8 +453,6 @@ namespace synca {
         say("level settings loaded: {}", stageText());
     }
 
-
-    // Settings a crash left behind are put back when the game starts.
     void recoverGlobals() {
         auto* mod = Mod::get();
         if (!mod->hasSavedValue("profile-globals")) {
@@ -518,9 +473,6 @@ namespace synca {
         mod->setSavedValue("profile-globals", matjson::Value(nullptr));
     }
 
-
-    // v2.51 death heatmap: red marks on the progress bar where level memory saw you die,
-    // brighter where you die more.
     void refreshHeatmap() {
         auto* layer = GameManager::get()->m_playLayer;
         if (!buf.heatNode || !layer || !layer->m_progressBar) {
@@ -550,8 +502,6 @@ namespace synca {
         }
     }
 
-
-    // v2.51 stats popup text
     std::string statsText() {
         auto const& s = sessionStats;
         std::string text;
