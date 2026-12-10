@@ -1,3 +1,4 @@
+
 // Synca engine: core engine: settings, log, ghost handling, input slots, moving-object watch.
 // (split out of main.cpp; shared types and declarations are in engine.hpp)
 #include "engine.hpp"
@@ -13,22 +14,16 @@ namespace synca {
 
     float speedPortalValue(int id) {
         switch (id) {
-            case 200: return 0.7f;   // slow
-            case 201: return 0.9f;   // normal
-            case 202: return 1.1f;   // fast
-            case 203: return 1.3f;   // faster
-            case 1334: return 1.6f; // fastest
+            case 200: return 0.7f;
+            case 201: return 0.9f;
+            case 202: return 1.1f;
+            case 203: return 1.3f;
+            case 1334: return 1.6f;
             default: return 0.f;
         }
     }
 
 
-    // v2.23 unlocked FPS: GD runs round(max(1, frameTime * 240)) physics steps per frame,
-    // so only 60 / 120 / 240 FPS give 240 steps a second (144 FPS -> 288, 360 FPS -> 360).
-    // Every window in this mod was written in 240-per-second ticks, so at other frame rates
-    // it covered the wrong amount of time (at 360 FPS the cube's look-ahead ended before a
-    // jump could land, so every click looked like a death). `st()` converts a 240-tick
-    // amount into physics steps at the current rate. At 60 / 120 / 240 FPS it changes nothing.
     float stepScale() {
         float dt = buf.tickLength;
         if (!(dt > 0.001f && dt < 2.f)) {
@@ -55,7 +50,10 @@ namespace synca {
         if (count > 0) {
             int error = sample - estimate;
             altForecast.n = std::min(altForecast.n + 1, 400);
-            if (altForecast.n >= 400) { altForecast.absSum = altForecast.absSum * 3 / 4; altForecast.sum = altForecast.sum * 3 / 4; }   // old samples fade
+            if (altForecast.n >= 400) {
+                altForecast.absSum = altForecast.absSum * 3 / 4;
+                altForecast.sum = altForecast.sum * 3 / 4;
+            }
             altForecast.absSum += std::abs(error);
             altForecast.sum += error;
             altForecast.last = error;
@@ -85,8 +83,6 @@ namespace synca {
             int index = (next - 1 - i + static_cast<int>(samples.size())) % static_cast<int>(samples.size());
             recent[i] = samples[index];
         }
-        // A single late/early edge is normal in this spam. Range checks treated one
-        // outlier as a completely different rhythm and stopped helping at the portal.
         std::array<int, 7> deviations{};
         std::array<int, 7> ordered = recent;
         std::sort(ordered.begin(), ordered.begin() + required);
@@ -97,8 +93,6 @@ namespace synca {
             return true;
         }
 
-        // USKC's hand-controlled spam can repeat a short/long pair instead of one
-        // constant period. Accept a repeating phase pattern only when two cycles agree.
         int history = std::min(count, static_cast<int>(samples.size()));
         int tolerance = st(studio.altTolerance);
         for (int period = 2; period <= history / 2; ++period) {
@@ -123,7 +117,7 @@ namespace synca {
         int next = wasDown ? buf.altDownSampleNext : buf.altUpSampleNext;
         if (count <= 0) return forecast;
 
-        std::array<int, 7> recent{}; // newest first
+        std::array<int, 7> recent{};
         for (int i = 0; i < count; ++i) {
             int index = (next - 1 - i + static_cast<int>(samples.size())) % static_cast<int>(samples.size());
             recent[i] = samples[index];
@@ -146,8 +140,6 @@ namespace synca {
         }
 
         if (period > 0) {
-            // The newest edge just completed the last sample. Start with the next
-            // phase in that observed cycle, then preserve its short/long timing shape.
             forecast.count = period;
             for (int i = 0; i < period; ++i) {
                 forecast.intervals[i] = recent[period - 1 - i];
@@ -174,11 +166,6 @@ namespace synca {
     }
 
 
-    // The game window uses a high content scale factor, so keep this compact in
-    // cocos units. The previous 520x286 panel covered nearly the whole screen.
-
-    // Log line colors: saves green, orbs cyan, auto-release purple, misses grey,
-    // budget / skips orange, drift yellow.
     ccColor3B lineColor(std::string const& line) {
         auto starts = [&](char const* prefix) { return line.rfind(prefix, 0) == 0; };
         if (starts("SAVED") || starts("MORE TIME")) return { 120, 255, 140 };
@@ -197,8 +184,6 @@ namespace synca {
     }
 
 
-    // In-game console (F9): current stage + the same live log the Windows console shows.
-    // Hidden by default; only touched when open, so it costs nothing while closed.
     void refreshPanel() {
         if (!buf.panel) {
             return;
@@ -249,8 +234,6 @@ namespace synca {
         if (buf.console) {
             std::printf("[InputBuffer] %s\n", msg.c_str());
         }
-        // v2.71: redrawn once per physics step instead of on every line (a click that logs
-        // 4 lines rebuilt all 8 labels 4 times)
         buf.panelDirty = buf.panelOpen;
     }
 
@@ -262,9 +245,9 @@ namespace synca {
 
     void resetPending() {
         if (!g_p2.active) {
-            g_p2.needsReset = true;   // Player 2's stream restarts together with Player 1's
+            g_p2.needsReset = true;
         }
-        frameSpam.owned = false;      // frame spam stops with a restart / stage change (the game input is re-synced elsewhere)
+        frameSpam.owned = false;
         frameSpam.checked = false;
         buf.queue.clear();
         buf.shift = 0;
@@ -313,12 +296,9 @@ namespace synca {
         buf.ignoreTouching = mod->getSettingValue<bool>("ignore-touching-hazards");
         buf.deathLog = mod->getSettingValue<bool>("death-log");
         buf.explain = mod->getSettingValue<bool>("explain-inputs");
-        // v2.35 low latency mode: for players who feel the buffer as input lag. Short searches
-        // (no frame hitches), at most 1 frame of delay, no extra "margin" ticks, and clicks
-        // made while a delay is waiting aren't shifted (see intercept).
         buf.predictMovers = mod->getSettingValue<bool>("predict-moving-objects");
         if (studio.moversAuto && levelScan.moving > 0) {
-            buf.predictMovers = true;   // the level scan found moving hazards: follow them without a setting
+            buf.predictMovers = true;
         }
         buf.shipMaxDelay = static_cast<int>(mod->getSettingValue<int64_t>("ship-max-delay"));
         buf.shipSpamGap = static_cast<int>(mod->getSettingValue<int64_t>("ship-spam-gap"));
@@ -332,16 +312,12 @@ namespace synca {
         buf.waveV46 = mod->getSettingValue<bool>("wave-v46");
         buf.waveMargin = mod->getSettingValue<bool>("wave-safety-margin");
         buf.orbWindow = static_cast<int>(mod->getSettingValue<int64_t>("orb-align-ticks"));
-        // v2.79: read last, so its overrides stick (the wave margin used to be read again after it)
         buf.lowLatency = mod->getSettingValue<bool>("low-latency");
         if (buf.lowLatency) {
             buf.budgetMs = std::min(buf.budgetMs, 3.0);
             buf.robustSaves = false;
             buf.waveMargin = false;
         }
-        // v2.71 performance mode: for PCs that drop frames on clicks. Shorter searches, no
-        // extra robustness runs, orbs clicked only the normal way (no late-click retries), and
-        // the debug runs (drift check, live path view) off.
         buf.perfMode = mod->getSettingValue<bool>("performance-mode");
         if (buf.perfMode) {
             buf.budgetMs = std::min(buf.budgetMs, 4.0);
@@ -360,8 +336,6 @@ namespace synca {
             auto* director = CCDirector::get();
             double interval = director->getAnimationInterval() * 1000.0;
             double frame = director->getDeltaTime() * 1000.0;
-            // v2.77: at most about one frame per click (never under 4 ms, so long cube jumps
-            // still get searched): 4.2 ms at 240 fps, 7 ms at 144, the setting at 60
             if (interval > 0.0) {
                 budget = std::min(budget, std::max(4.0, interval));
             }
@@ -376,7 +350,6 @@ namespace synca {
     }
 
 
-    // "FORECAST 1.2t late (bias +0.3t, 40 edges)": how the alternate assist's rhythm forecast compares with what you really did
     std::string forecastText() {
         if (altForecast.n < 6) return "FORECAST -";
         double scale = std::max(0.25f, stepScale());
@@ -389,12 +362,8 @@ namespace synca {
         auto const& s = STAGES[buf.stage];
         buf.enabled = s.enabled;
         studioReadSettings();
-        // v1.10: with "My gamemode delays on every stage" (default) the per-gamemode delays are used on every stage, not only on the
-        // Custom one. A preset stage such as 8F used to ignore the sliders: everything stayed at 32 ticks however high they were set.
         studio.perMode = s.enabled && (s.custom || studio.stageBypass);
         if (studio.perMode) {
-            // Studio: the Custom stage is per gamemode (see studioMaxTicks); these two only feed
-            // the label and any code that still reads them
             buf.ticksAll = studio.modeTicks[SM_CUBE];
             buf.ticksWave = studio.modeTicks[SM_WAVE];
         }
@@ -405,21 +374,13 @@ namespace synca {
     }
 
 
-    // v2.14: a run outside practice where auto-release can press for you is marked on screen.
-    // v2.46 watermark: whenever the buffer is on (any stage but OFF) the level shows it, and
-    // can be hidden with the "hide-watermark" setting (except at a custom TPS).
     void refreshWatermark() {
         if (!buf.watermark) {
             return;
         }
-        // v2.57: hidden in practice mode (practice runs can't be submitted, and it crowded the
-        // checkpoint buttons); always shown in normal mode while the buffer is on.
         auto* layer = GameManager::get()->m_playLayer;
-        // "Hide watermark" setting: hides the label, except while a custom TPS is active
-        // (those runs aren't legit completions, so that warning stays on screen).
         bool hidden = Mod::get()->getSettingValue<bool>("hide-watermark") && buf.tps == 240;
         buf.watermark->setVisible(buf.enabled && !hidden && !(layer && layer->m_isPracticeMode));
-        // v2.79: a custom TPS is always shown
         auto tpsText = buf.tps != 240 ? fmt::format("  |  {} TPS", buf.tps) : std::string();
         buf.watermark->setString(fmt::format("Synca  |  {}{}", stageText(), tpsText).c_str());
     }
@@ -433,16 +394,11 @@ namespace synca {
         bool on = buf.enabled && buf.autoNormalRuns && (buf.autoRelease || buf.robotAutoRelease || buf.dashAutoRelease || buf.autoClick || studio.spamOn) && layer &&
             !layer->m_isPracticeMode;
         buf.autoTag->setString("AUTO INPUTS ON");
-        // It can be made fainter (25% at the least) but not removed: in a normal run it is what marks that
-        // auto inputs were on. It never shows in Practice, or when no auto input is switched on.
         buf.autoTag->setOpacity(static_cast<GLubyte>(std::clamp(studio.autoTagOpacity, 25, 100) * 255 / 100));
         buf.autoTag->setVisible(on && !studio.autoTagHidden);
     }
 
 
-    // Optional percentage profile inspired by the user's example: use the 4f stage in
-    // one progress band and the per-mode Custom stage in another. Outside both bands the
-    // user's saved base stage is restored.
     void updateProgressStageBand(PlayLayer* layer) {
         if (!studio.progressStageBands || !layer || layer->m_isPlatformer || layer->m_levelLength <= 0.f || bandsPausedByHand) {
             return;
@@ -450,15 +406,12 @@ namespace synca {
         int percent = std::clamp(static_cast<int>(layer->getCurrentPercent()), 0, 100);
         int desired = studio.progressBaseStage;
         int activeBand = -1;
-        // Every band can use any stage (fixed delays, PER MODE, or OFF). The last matching band wins.
         for (int i = 0; i < PROGRESS_BANDS; ++i) {
             if (studio.bandStart[i] < studio.bandEnd[i] && percent >= studio.bandStart[i] && percent < studio.bandEnd[i]) {
                 desired = studio.bandStage[i];
                 activeBand = i;
             }
         }
-        // v1.13: the stage only follows the bands when you ENTER or LEAVE one. It used to be forced every step, so inside a band any
-        // stage you chose by hand (menu, pause menu, key) snapped straight back to the band'"'"'s stage - the "stuck at 0.5f" bug.
         static int lastBand = -2;
         if (activeBand == lastBand) {
             return;
@@ -481,9 +434,6 @@ namespace synca {
     }
 
 
-    // v2.29 F8: copy the console to the clipboard (and save it to console-export.txt in the
-    // mod's save folder), with the version, level, physics rate and settings on top, so it
-    // can be pasted somewhere in one go.
     void exportConsole() {
         auto* mod = Mod::get();
         auto* layer = GameManager::get()->m_playLayer;
@@ -516,8 +466,6 @@ namespace synca {
             buf.showPath, studio.pathShowIdle, studio.pathShowClick, studio.pathHorizon, studio.pathRefreshMs);
         text += fmt::format("explain inputs {} | low latency {} | cbf sync {}{}\n", buf.explain, buf.lowLatency, buf.cbfSync,
             Loader::get()->isModLoaded("syzzi.click_between_frames") ? " (CBF loaded)" : "");
-        // v2.39: CBF Extrapolate only changes what's drawn (a hidden player run ahead to "now"),
-        // never the real player's physics, so predictions aren't affected by it.
         if (Loader::get()->isModLoaded("square3ang.cbfextrapolate")) {
             text += "CBF Extrapolate loaded (visual only)\n";
         }
@@ -528,14 +476,27 @@ namespace synca {
         }
 
         bool copied = geode::utils::clipboard::write(text);
-        std::error_code ec;
-        std::filesystem::create_directories(mod->getSaveDir(), ec);
-        std::ofstream(mod->getSaveDir() / "console-export.txt", std::ios::trunc) << text;
+
+        auto dirResult = asp::fs::createDirAll(mod->getSaveDir());
+        if (dirResult.isErr()) {
+            say("couldn't create save directory: {}", dirResult.unwrapErr());
+            return;
+        }
+
+        auto writeResult = geode::utils::file::writeString(
+            mod->getSaveDir() / "console-export.txt",
+            text
+        );
+
+        if (writeResult.isErr()) {
+            say("couldn't save console-export.txt: {}", writeResult.unwrapErr());
+            return;
+        }
+
         say("console {} ({} lines) + saved to console-export.txt", copied ? "copied to clipboard" : "NOT copied", exportLines.size());
     }
 
 
-    // the short stage name: OFF, PER MODE or 0.5F / 1F / 2F ... (pause menu readout)
     std::string stageShortText() {
         if (!buf.enabled) return "OFF";
         if (STAGES[buf.stage].custom) return "PER MODE";
@@ -559,7 +520,6 @@ namespace synca {
     }
 
 
-
     void dropGhosts() {
         levelScan = {};
         for (auto** g : { &buf.ghost1, &buf.ghost2 }) {
@@ -574,7 +534,6 @@ namespace synca {
             buf.ghostLayer->release();
             buf.ghostLayer = nullptr;
         }
-        // panel nodes are owned by the PlayLayer
         buf.panel = nullptr;
         buf.panelTitle = nullptr;
         buf.panelPerf = nullptr;
@@ -601,20 +560,12 @@ namespace synca {
         watched.clear();
         drift.active = false;
         resetPending();
-        // v2.86: a level you left can't leave a "button down" behind for the next one
         buf.realInput = false;
         buf.appliedInput = false;
         buf.owner = nullptr;
     }
 
 
-    // PERF: v1 created ghosts with the PlayLayer as their parent layer and put them in
-    // the object layer. PlayerObject::init adds ~13 particle systems, 2 motion streaks,
-    // a wave trail and a ghost trail to that parent layer, so every frame the game was
-    // updating and drawing two invisible players' worth of effects (which also kept
-    // emitting wherever the ghost was last simulated). Ghosts now live in a detached
-    // layer that is never added to the scene: cocos never visits/draws it and its
-    // nodes' scheduled updates stay paused, so the ghosts cost nothing between clicks.
     PlayerObject* makeGhost(PlayLayer* layer) {
         if (!buf.ghostLayer) {
             buf.ghostLayer = CCLayer::create();
@@ -629,10 +580,6 @@ namespace synca {
     }
 
 
-    // v2.24: anything the ghosts left in their layer since they were made (trail fade-outs,
-    // effect nodes...) is removed with cleanup, which also takes it off the scheduler and
-    // the action manager. Without this every prediction left a few paused nodes behind,
-    // and the game iterates all of them every frame: the FPS sank a little with each save.
     void sweepGhostLayer() {
         if (!buf.ghostLayer) {
             return;
@@ -645,7 +592,6 @@ namespace synca {
     }
 
 
-    // v2.85: what the game itself thinks: is the jump button down for this player?
     bool gameHolds(PlayerObject* player) {
         if (!player) {
             return false;
@@ -682,7 +628,6 @@ namespace synca {
     }
 
 
-    // True in a two-player level with both players out: each one then has its own buffer.
     bool p2OwnBuffer(PlayLayer* layer) {
         return studio.p2Buffer && layer && layer->m_player2 && layer->m_level && layer->m_level->m_twoPlayerMode &&
             layer->m_gameState.m_isDualMode;
@@ -730,18 +675,12 @@ namespace synca {
         ghost->m_isDashing = real->m_isDashing;
         ghost->m_lastActivatedPortal = real->m_lastActivatedPortal;
         if (buf.ghostShiftX != 0.f) {
-            // v2.28 robustness check: start the ghost a little ahead of / behind you, the way a
-            // real run is a fraction of a tick off from the prediction.
             CCPoint pos = real->getPosition();
             pos.x += buf.ghostShiftX;
             ghost->setPosition(pos);
             ghost->m_position = pos;
         }
 
-        // Button / jump-buffer state. Without this the ghost keeps whatever button
-        // state the PREVIOUS simulation left it in (usually "held"), so on some clicks
-        // its pushButton() is a no-op or it auto-jumps from hold, and the prediction
-        // flips between right and wrong from click to click.
         ghost->m_holdingButtons = real->m_holdingButtons;
         ghost->m_jumpBuffered = real->m_jumpBuffered;
         ghost->m_wasJumpBuffered = real->m_wasJumpBuffered;
@@ -756,10 +695,6 @@ namespace synca {
             return;
         }
 
-        // v2.8: everything else the physics step reads, so every mode matches the real
-        // player: cube / ball / ufo / wave / robot / spider / swing, mini, upside down,
-        // reverse (going left), sideways, dual. copyAttributes() doesn't carry most of
-        // it, the slope state above all (wave and cube riding slopes drifted without it).
         ghost->m_isShip = real->m_isShip;
         ghost->m_isBird = real->m_isBird;
         ghost->m_isBall = real->m_isBall;
@@ -782,9 +717,8 @@ namespace synca {
         ghost->m_enableImpulseFix = real->m_enableImpulseFix;
         ghost->m_totalTime = real->m_totalTime;
 
-        ghost->m_lastPosition = real->m_lastPosition;  // v2.18: spider / move triggers read it (CBF sets it per tick)
+        ghost->m_lastPosition = real->m_lastPosition;
 
-        // vertical motion
         ghost->m_yVelocity = real->m_yVelocity;
         ghost->m_fallSpeed = real->m_fallSpeed;
         ghost->m_yVelocityBeforeSlope = real->m_yVelocityBeforeSlope;
@@ -807,7 +741,6 @@ namespace synca {
         ghost->m_padRingRelated = real->m_padRingRelated;
         ghost->m_ringJumpRelated = real->m_ringJumpRelated;
 
-        // slopes
         ghost->m_isOnSlope = real->m_isOnSlope;
         ghost->m_wasOnSlope = real->m_wasOnSlope;
         ghost->m_slopeVelocity = real->m_slopeVelocity;
@@ -828,7 +761,6 @@ namespace synca {
         ghost->m_slopeSlidingMaybeRotated = real->m_slopeSlidingMaybeRotated;
         ghost->m_stateDartSlide = real->m_stateDartSlide;
 
-        // what it's standing on / touching
         ghost->m_lastGroundObject = real->m_lastGroundObject;
         ghost->m_preLastGroundObject = real->m_preLastGroundObject;
         ghost->m_maybeLastGroundObject = real->m_maybeLastGroundObject;
@@ -844,7 +776,6 @@ namespace synca {
         ghost->m_collidedLeftMaxX = real->m_collidedLeftMaxX;
         ghost->m_collidedRightMinX = real->m_collidedRightMinX;
 
-        // dash orbs
         ghost->m_dashX = real->m_dashX;
         ghost->m_dashY = real->m_dashY;
         ghost->m_dashAngle = real->m_dashAngle;
@@ -852,14 +783,11 @@ namespace synca {
         ghost->m_dashRing = real->m_dashRing;
         ghost->m_dashFireFrame = real->m_dashFireFrame;
 
-        // force / boost / state triggers already acting on the player
         ghost->m_stateForce = real->m_stateForce;
         ghost->m_stateForceVector = real->m_stateForceVector;
         ghost->m_affectedByForces = real->m_affectedByForces;
         ghost->m_stateBoostX = real->m_stateBoostX;
         ghost->m_stateBoostY = real->m_stateBoostY;
-        ghost->m_stateNoStickX = real->m_stateNoStickX;
-        ghost->m_stateNoStickY = real->m_stateNoStickY;
         ghost->m_stateHitHead = real->m_stateHitHead;
         ghost->m_stateFlipGravity = real->m_stateFlipGravity;
         ghost->m_stateNoAutoJump = real->m_stateNoAutoJump;
@@ -868,8 +796,6 @@ namespace synca {
     }
 
 
-    // Cube / ball / ufo / spider / swing are tapped. Ship, wave and robot are held, and
-    // each keeps its own samples so long holds don't pollute the cube's tap length.
     InputKind kindOf(PlayerObject* p) {
         if (!p || p->m_isShip) {
             return InputKind::Other;
@@ -893,7 +819,7 @@ namespace synca {
         int held = tickCount - pressTick;
         pressTick = -1;
         if (buf.autoReleased) {
-            return;  // the game already let go earlier; this length isn't a real hold
+            return;
         }
         switch (pressKind) {
             case InputKind::Tap: tapHold.add(held); break;
@@ -903,20 +829,16 @@ namespace synca {
     }
 
 
-    // A hold that spans a death / restart / new level isn't a real tap length.
     void forgetPress() {
         pressTick = -1;
     }
 
 
     int holdEstimate() {
-        return tapHold.pick(st(12), 50);  // ~50 ms, a typical tap
+        return tapHold.pick(st(12), 50);
     }
 
 
-    // v2.4 moving-object guard: objects the ghost collided with are watched every tick,
-    // and any that moved recently make the decision "don't buffer" (the ghost sees the
-    // level frozen at the click, so it tests them in the wrong place).
     void watchObject(GameObject* object) {
         auto [it, added] = watched.try_emplace(object, Watched { object->m_positionX, object->m_positionY, -MOVER_TICKS });
         if (added) {
@@ -933,8 +855,6 @@ namespace synca {
             watched.clear();
         }
         movingNow.clear();
-        // v2.41: objects far from you (passed long ago, or far ahead) are dropped instead of
-        // being checked every step; predictions never reach further than ~300 units.
         double px = 0.0;
         bool prune = false;
         if (auto* layer = GameManager::get()->m_playLayer; layer && layer->m_player1) {
@@ -950,7 +870,6 @@ namespace synca {
             }
             double rot = object->getRotation();
             if (object->m_positionX != w.x || object->m_positionY != w.y || rot != w.rot) {
-                // called every step, so the change is the movement per step
                 bool consecutive = tickCount - w.movedTick == 1;
                 w.pvx = consecutive ? w.vx : 0.0;
                 w.pvy = consecutive ? w.vy : 0.0;
@@ -965,7 +884,7 @@ namespace synca {
                 movingNow.push_back(object);
             }
             else if (tickCount - w.movedTick > 1) {
-                w.vx = w.vy = w.pvx = w.pvy = w.vrot = 0.0;  // stopped
+                w.vx = w.vy = w.pvx = w.pvy = w.vrot = 0.0;
             }
             ++it;
         }
@@ -977,8 +896,6 @@ namespace synca {
         if (!buf.predictMovers) {
             return;
         }
-        // v1.9: only objects close to you matter (predictions reach ~300 units) and only the nearest few are placed on every
-        // simulated step. A level with hundreds of moving objects made every prediction place all of them: that was the lag.
         double px = 0.0;
         double py = 0.0;
         if (auto* layer = GameManager::get()->m_playLayer; layer && layer->m_player1) {
@@ -1001,15 +918,13 @@ namespace synca {
                 if (speed > 1e-6 && prev > 1e-6) {
                     double turn = std::remainder(std::atan2(w.vy, w.vx) - std::atan2(w.pvy, w.pvx), 6.283185307179586);
                     double ratio = speed / prev;
-                    // a steady turn at a steady speed; anything wilder stays a straight line
                     if (std::abs(turn) > 1e-4 && std::abs(turn) < 0.5 && ratio > 0.8 && ratio < 1.25) {
                         m.turn = turn;
                     }
-                    // v2.75: straight, but faster or slower than the step before: eased movement
                     else if (std::abs(turn) <= 1e-4 && std::abs(ratio - 1.0) > 1e-3 && ratio > 0.5 && ratio < 2.0) {
                         m.ax = w.vx - w.pvx;
                         m.ay = w.vy - w.pvy;
-                        double along = (m.ax * w.vx + m.ay * w.vy) / speed;  // + speeding up, - slowing down
+                        double along = (m.ax * w.vx + m.ay * w.vy) / speed;
                         double steps = along < 0.0 ? speed / -along : 2.0 * speed / along;
                         m.accelSteps = static_cast<int>(std::min(steps, 1000.0));
                     }
@@ -1035,14 +950,12 @@ namespace synca {
             double x = m.x + m.vx * steps;
             double y = m.y + m.vy * steps;
             if (m.accelSteps > 0 && steps > 0) {
-                // eased: the speed keeps changing the same way, then stays (stopped or at 3x)
                 int n = std::min(steps, m.accelSteps);
                 double grow = 0.5 * n * (n + 1);
                 x = m.x + m.vx * steps + m.ax * (grow + static_cast<double>(n) * (steps - n));
                 y = m.y + m.vy * steps + m.ay * (grow + static_cast<double>(n) * (steps - n));
             }
             if (m.turn != 0.0 && steps > 0) {
-                // sum of the step vector turned by `turn` once more every step
                 std::complex<double> v { m.vx, m.vy };
                 auto rho = std::polar(1.0, m.turn);
                 auto moved = v * rho * (1.0 - std::pow(rho, steps)) / (1.0 - rho);
@@ -1063,8 +976,6 @@ namespace synca {
     }
 
 
-    // v2.4 drift check: the ghost run for the input you actually made is recorded, then
-    // compared tick by tick with where the real player goes, until your next input.
     void finishDrift(char const* why) {
         if (!drift.active) {
             return;
@@ -1077,11 +988,10 @@ namespace synca {
 
 
     void driftStep(PlayerObject* real) {
-        // v1.12: the real trail, with how far each point was from the ghost's prediction (the path view draws it)
         if (buf.showPath) {
             auto here = real->getPosition();
             if (!realTrail.empty() && here.x < realTrail.back().pos.x - 30.f) {
-                realTrail.clear();   // a new attempt
+                realTrail.clear();
             }
             float err = -1.f;
             if (drift.active && drift.index >= 0 && drift.index < static_cast<int>(drift.path.size())) {
